@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Gamified Learning • Prototype</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <h1>Gamified Learning • Prototype</h1>
+    <div id="userStatus" class="pill">Signing in…</div>
+  </header>
+
+  <main class="container">
+    <!-- Profile card -->
+    <section id="profileCard" class="card">
+      <h2>Welcome</h2>
+      <p>Set a display name and choose if your name should be hidden on the leaderboard.</p>
+      <form id="profileForm" class="form-grid">
+        <label>Display name
+          <input id="displayNameInput" type="text" required maxlength="24" placeholder="e.g., Ayesha K." />
+        </label>
+        <label class="row">
+          <input id="privacyCheckbox" type="checkbox" />
+          <span>Hide my name on the leaderboard</span>
+        </label>
+        <label class="row">
+          <input id="consentCheckbox" type="checkbox" required />
+          <span>I agree to take part in this study and understand my data will be anonymised.</span>
+        </label>
+        <button class="btn" type="submit">Save profile</button>
+      </form>
+      <p id="saveMsg" class="muted"></p>
+    </section>
+
+    <!-- LESSON SECTION -->
+<section id="lessonSection" class="card" hidden>
+  <h2>Mini Lesson • HTML & CSS Basics</h2>
+  <p>Here’s a short refresher before the post-test.</p>
+  <ul>
+    <li><strong>HTML Headings:</strong> <code>&lt;h1&gt;</code> is the largest, <code>&lt;h6&gt;</code> is the smallest.</li>
+    <li><strong>Images:</strong> Always use the <code>alt</code> attribute for accessibility.</li>
+    <li><strong>CSS Colors:</strong> Use the <code>color</code> property to set text color.</li>
+    <li><strong>CSS Units:</strong> <code>rem</code> is relative to the root font size; <code>em</code> is relative to parent.</li>
+    <li><strong>Including JavaScript:</strong> Use the <code>&lt;script&gt;</code> tag.</li>
+  </ul>
+  <button id="startPostBtn" class="btn">Take Post-Test Quiz</button>
+</section>
+
+
+    <!-- QUIZ SECTION -->
+<section id="quizSection" class="card" hidden>
+  <div class="flex-between">
+    <h2>Quiz • HTML/CSS Basics</h2>
+    <div>
+      <span id="pointsBadge" class="pill">Points: 0</span>
+      <span id="levelBadge" class="pill">Level: 1</span>
+      <span id="badgesBadge" class="pill">Badges: –</span>
+    </div>
+  </div>
+
+  <div id="questionBox" class="question-box"></div>
+
+  <div class="quiz-controls">
+    <button id="prevBtn" class="btn btn-ghost" disabled>Back</button>
+    <button id="nextBtn" class="btn">Next</button>
+    <button id="submitBtn" class="btn btn-primary" hidden>Submit Quiz</button>
+  </div>
+
+  <div id="progressBar" class="progress"><div class="bar" style="width:0%"></div></div>
+  <div id="feedback" class="feedback" aria-live="polite"></div>
+</section>
+
+<!-- LEADERBOARD SECTION -->
+<section id="leaderboardSection" class="card" hidden>
+  <h2>Leaderboard (Top 10)</h2>
+  <p class="muted">Only users who did not hide their name are shown here.</p>
+  <ol id="leaderboardList" class="leaderboard"></ol>
+  <button id="playAgainBtn" class="btn" style="margin-top:10px">Play again</button>
+</section>
+
+  </main>
+
+  <footer class="site-footer">
+    <small>UWL research prototype — anon sign-in, privacy respected</small>
+  </footer>
+
+  <!-- Firebase (module imports) -->
+  <script type="module">
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyBpviFRqJE6Vz5TJpdQcZht22SdaMVU6FU",
+    authDomain: "gamified-learning-61fe9.firebaseapp.com",
+    projectId: "gamified-learning-61fe9",
+    storageBucket: "gamified-learning-61fe9.firebasestorage.app",
+    messagingSenderId: "606757098721",
+    appId: "1:606757098721:web:3fe488ce5021b537bbd3a0"
+  };
+
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+  import { getAuth, signInAnonymously, onAuthStateChanged, updateProfile } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+  import {
+  getFirestore, doc, getDoc, setDoc, updateDoc, serverTimestamp,
+  collection, addDoc, query, where, orderBy, limit, getDocs
+} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const db   = getFirestore(app);
+  const leaderboardSection = document.getElementById("leaderboardSection");
+  const leaderboardList = document.getElementById("leaderboardList");
+  const playAgainBtn = document.getElementById("playAgainBtn");
+  const lessonSection = document.getElementById("lessonSection");
+  const startPostBtn = document.getElementById("startPostBtn");
+
+  const userStatus = document.getElementById("userStatus");
+
+  const profileForm = document.getElementById("profileForm");
+  const displayNameInput = document.getElementById("displayNameInput");
+  const privacyCheckbox = document.getElementById("privacyCheckbox");
+  const consentCheckbox = document.getElementById("consentCheckbox");
+  const saveMsg = document.getElementById("saveMsg");
+
+  const quizSection = document.getElementById("quizSection");
+  const questionBox = document.getElementById("questionBox");
+  const prevBtn = document.getElementById("prevBtn");
+  const nextBtn = document.getElementById("nextBtn");
+  const submitBtn = document.getElementById("submitBtn");
+  const progressBar = document.getElementById("progressBar").querySelector(".bar");
+  const feedback = document.getElementById("feedback");
+
+  const pointsBadge = document.getElementById("pointsBadge");
+  const levelBadge = document.getElementById("levelBadge");
+  const badgesBadge = document.getElementById("badgesBadge");
+
+  const QUESTIONS = [
+    { q: "Which HTML tag creates the largest heading?", options:["<head>","<h6>","<h1>","<title>"], answer:2, topic:"HTML" },
+    { q: "Which attribute provides alt text for an image?", options:["title","alt","src","aria"], answer:1, topic:"HTML" },
+    { q: "Which CSS property changes text color?", options:["font-style","text-color","color","font-color"], answer:2, topic:"CSS" },
+    { q: "What does CSS stand for?", options:["Creative Style Sheets","Cascading Style Sheets","Computer Style Sheets","Colorful Style Sheets"], answer:1, topic:"CSS" },
+    { q: "Which element is used to include JavaScript?", options:["<link>","<style>","<script>","<js>"], answer:2, topic:"HTML" }
+  ];
+
+  let currentUser = null;
+  let profile = { displayName:"", privacy:false };
+  let currentIndex = 0;
+  let selected = Array(QUESTIONS.length).fill(null);
+  let points = 0;
+  let badges = [];
+  let level = 1;
+  let quizPhase = "pre"; // can be "pre" or "post"
+
+  signInAnonymously(auth).catch(console.error);
+
+  onAuthStateChanged(auth, async (user) => {
+    if (!user) return;
+    currentUser = user;
+    userStatus.textContent = "Signed in (anonymous)";
+
+    const uref = doc(db, "users", user.uid);
+    const snap = await getDoc(uref);
+    if (snap.exists()) {
+      const data = snap.data();
+      profile.displayName = data.displayName || "";
+      profile.privacy = !!data.privacy;
+      points = data.points || 0;
+      badges = data.badges || [];
+      level  = data.level  || 1;
+      updateHUD();
+
+      // If profile already saved, show quiz right away
+      if (profile.displayName) {
+        quizSection.hidden = false;
+        renderQuestion();
+      }
+      displayNameInput.value = profile.displayName;
+      privacyCheckbox.checked = profile.privacy;
+    } else {
+      await setDoc(uref, {
+        uid: user.uid,
+        displayName: "",
+        privacy: false,
+        points: 0,
+        badges: [],
+        level: 1,
+        createdAt: serverTimestamp(),
+        lastPlayed: serverTimestamp()
+      });
+    }
+  });
+
+  profileForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!currentUser) return;
+    if (!consentCheckbox.checked) {
+      saveMsg.textContent = "Please tick the consent box.";
+      return;
+    }
+    const displayName = displayNameInput.value.trim();
+    const privacy = privacyCheckbox.checked;
+
+    await updateDoc(doc(db,"users",currentUser.uid), {
+      displayName, privacy, lastPlayed: serverTimestamp()
+    });
+    try { await updateProfile(currentUser, { displayName }); } catch {}
+
+    saveMsg.textContent = "Saved!";
+    saveMsg.classList.add("ok");
+
+    // show quiz
+    quizSection.hidden = false;
+    renderQuestion();
+  });
+
+  function renderQuestion(){
+    const q = QUESTIONS[currentIndex];
+    const total = QUESTIONS.length;
+    progressBar.style.width = `${(currentIndex/total)*100}%`;
+    feedback.textContent = "";
+
+    questionBox.innerHTML = `
+      <div class="q-meta">
+        <span>Question ${currentIndex+1} of ${total}</span>
+        <span class="topic">${q.topic}</span>
+      </div>
+      <h3 class="q-text">${escapeHTML(q.q)}</h3>
+      <div class="options">
+        ${q.options.map((opt,i)=>`
+          <label class="option">
+            <input type="radio" name="opt" value="${i}" ${selected[currentIndex]===i?"checked":""}/>
+            <span>${escapeHTML(opt)}</span>
+          </label>
+        `).join("")}
+      </div>
+    `;
+
+    prevBtn.disabled = currentIndex===0;
+    submitBtn.hidden = !(currentIndex===total-1);
+    nextBtn.hidden = currentIndex===total-1;
+
+    questionBox.querySelectorAll('input[name="opt"]').forEach(r=>{
+      r.addEventListener("change",(ev)=>{
+        selected[currentIndex] = parseInt(ev.target.value,10);
+      });
+    });
+  }
+
+  prevBtn.addEventListener("click", ()=>{
+    if (currentIndex>0){ currentIndex--; renderQuestion(); }
+  });
+  nextBtn.addEventListener("click", ()=>{
+    if (currentIndex<QUESTIONS.length-1){ currentIndex++; renderQuestion(); }
+  });
+
+  submitBtn.addEventListener("click", async ()=>{
+  const total = QUESTIONS.length;
+  let score = 0;
+  QUESTIONS.forEach((q,i)=>{
+    if (selected[i]===q.answer) score += 10;
+  });
+
+  startPostBtn.addEventListener("click", ()=>{
+  lessonSection.hidden = true;
+  quizSection.hidden = false;
+  renderQuestion();
+});
+
+
+  // Update totals & badges
+  points += score;
+  level = 1 + Math.floor(points/50);
+  badges = computeBadges(points);
+  updateHUD();
+
+  // Save attempt
+  await addDoc(collection(db,"users",currentUser.uid,"attempts"),{
+    score, total, phase: quizPhase, answers: selected, createdAt: serverTimestamp()
+  });
+  await updateDoc(doc(db,"users",currentUser.uid),{
+    points, badges, level, lastPlayed: serverTimestamp()
+  });
+
+  // Show feedback
+  feedback.innerHTML = `
+    <div class="result">
+      <strong>${quizPhase === "pre" ? "Pre-Test" : "Post-Test"} complete!</strong>
+      <div>Score: ${score} / ${total*10}</div>
+      <div>Total points: ${points} • Level ${level} • Badges: ${badges.join(", ")||"–"}</div>
+    </div>
+  `;
+
+  // Flow control
+  if (quizPhase === "pre") {
+    // Move to lesson after pre-test
+    quizSection.hidden = true;
+    lessonSection.hidden = false;
+    quizPhase = "post"; // switch to post-test for next round
+  } else {
+    // After post-test, show leaderboard
+    await renderLeaderboard();
+    quizSection.hidden = true;
+    lessonSection.hidden = true;
+    leaderboardSection.hidden = false;
+  }
+
+  // Reset answers
+  selected = Array(QUESTIONS.length).fill(null);
+  currentIndex = 0;
+});
+
+
+
+  function computeBadges(pts){
+    const set = new Set(badges);
+    if (pts>=30) set.add("Starter");
+    if (pts>=60) set.add("Achiever");
+    if (pts>=90) set.add("Expert");
+    return Array.from(set);
+  }
+  function updateHUD(){
+    pointsBadge.textContent = `Points: ${points}`;
+    levelBadge.textContent  = `Level: ${level}`;
+    badgesBadge.textContent = `Badges: ${badges.length?badges.join(", "):"–"}`;
+  }
+  function escapeHTML(s){
+    return s.replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]));
+  }
+
+  async function renderLeaderboard(){
+  // Only show users who made their profile public (privacy == false)
+  const qy = query(
+    collection(db, "users"),
+    where("privacy", "==", false),
+    orderBy("points", "desc"),
+    limit(10)
+  );
+  const snap = await getDocs(qy);
+
+  leaderboardList.innerHTML = "";
+  let rank = 1;
+  snap.forEach(docSnap => {
+    const u = docSnap.data();
+    const name = u.displayName || `Anon#${String(docSnap.id).slice(-6)}`;
+    const li = document.createElement("li");
+    li.innerHTML = `
+      <span class="rank">#${rank++}</span>
+      <span class="name">${escapeHTML(name)}</span>
+      <span class="meta">Points: ${u.points||0} • Lv ${u.level||1} ${u.badges?.length ? "• Badges: "+u.badges.join(", ") : ""}</span>
+    `;
+    leaderboardList.appendChild(li);
+  });
+}
+
+playAgainBtn.addEventListener("click", ()=>{
+  // Reset only the local quiz answers; keep cumulative points
+  selected = Array(QUESTIONS.length).fill(null);
+  currentIndex = 0;
+  feedback.textContent = "";
+  leaderboardSection.hidden = true;
+  quizSection.hidden = false;
+  // Reset progress bar visually
+  const bar = document.getElementById("progressBar").querySelector(".bar");
+  if (bar) bar.style.width = "0%";
+  renderQuestion();
+});
+
+</script>
+</body>
+</html>
